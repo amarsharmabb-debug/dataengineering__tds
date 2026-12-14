@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NMT Multi-Head Attention Visualizer</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+    }
+    * { box-sizing: border-box; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.02em; }
+    .badge { background: rgba(56, 189, 248, 0.15); color: var(--accent); padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+    .controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    input[type="text"] {
+      flex: 1; min-width: 280px; background: #0f172a; border: 1px solid var(--border);
+      color: var(--text); padding: 12px 14px; border-radius: 8px; font-size: 1rem;
+    }
+    button {
+      background: var(--accent); color: #0f172a; border: none; padding: 12px 20px;
+      border-radius: 8px; font-weight: 700; cursor: pointer; transition: background 0.15s;
+    }
+    button:hover { background: var(--accent-hover); color: #fff; }
+    .presets { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .preset-btn {
+      background: #0f172a; color: var(--muted); border: 1px solid var(--border);
+      padding: 6px 12px; font-size: 0.82rem; font-weight: 500; border-radius: 6px;
+    }
+    .preset-btn:hover { border-color: var(--accent); color: var(--text); background: #0f172a; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+    .head-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .head-tab {
+      background: #0f172a; color: var(--muted); border: 1px solid var(--border);
+      padding: 8px 14px; border-radius: 8px; font-size: 0.88rem; font-weight: 600;
+    }
+    .head-tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+    .output-banner { background: #0f172a; border-left: 4px solid var(--accent); padding: 12px 16px; border-radius: 6px; margin-bottom: 18px; }
+    .output-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .output-text { font-size: 1.2rem; font-weight: 600; margin-top: 4px; color: #e0f2fe; }
+    .heatmap-wrapper { overflow-x: auto; }
+    table.heatmap { border-collapse: collapse; margin: 0 auto; }
+    table.heatmap th { padding: 8px 10px; font-size: 0.88rem; color: #cbd5e1; font-weight: 600; }
+    table.heatmap th.src-hdr { writing-mode: vertical-rl; transform: rotate(180deg); height: 95px; text-align: left; }
+    table.heatmap th.trg-hdr { text-align: right; padding-right: 14px; white-space: nowrap; }
+    table.heatmap td.cell {
+      width: 52px; height: 42px; text-align: center; font-size: 0.75rem; font-weight: 600;
+      border: 1px solid #1e293b; cursor: crosshair; transition: transform 0.08s;
+    }
+    table.heatmap td.cell:hover { outline: 2px solid #fff; z-index: 2; position: relative; }
+    .inspector { margin-top: 14px; font-size: 0.9rem; color: var(--muted); min-height: 22px; text-align: center; }
+    .highlight { color: var(--accent); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Neural Machine Translation — Attention Visualizer</h1>
+        <div style="color: var(--muted); font-size: 0.9rem; margin-top: 4px;">
+          Bidirectional GRU Encoder + 4-Head Additive Attention Decoder (English → French)
+        </div>
+      </div>
+      <span class="badge">12,500-Pair Parallel Corpus</span>
+    </header>
+
+    <div class="card">
+      <div class="controls">
+        <input id="srcInput" type="text" value="i see the red car today" placeholder="Enter an English sentence..." />
+        <button onclick="runTranslate()">Translate & Inspect Attention</button>
+      </div>
+      <div class="presets">
+        <span style="font-size: 0.82rem; color: var(--muted);">Try examples (notice adjective-noun inversion!):</span>
+        <button class="preset-btn" onclick="setExample('i see the red car today')">i see the red car today</button>
+        <button class="preset-btn" onclick="setExample('she reads the small blue book at the library')">she reads the small blue book at the library</button>
+        <button class="preset-btn" onclick="setExample('they watch the fast white train near the station')">they watch the fast white train near the station</button>
+        <button class="preset-btn" onclick="setExample('does the student read the old letter today ?')">does the student read the old letter today ?</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="output-banner">
+        <div class="output-label">Predicted French Translation</div>
+        <div class="output-text" id="translationOutput">Loading model...</div>
+      </div>
+
+      <div class="toolbar">
+        <div class="head-tabs" id="headTabs">
+          <button class="head-tab active" data-head="avg" onclick="selectHead('avg')">Averaged Attention</button>
+          <button class="head-tab" data-head="0" onclick="selectHead(0)">Head 1 (Lexical)</button>
+          <button class="head-tab" data-head="1" onclick="selectHead(1)">Head 2 (Reordering)</button>
+          <button class="head-tab" data-head="2" onclick="selectHead(2)">Head 3 (Context)</button>
+          <button class="head-tab" data-head="3" onclick="selectHead(3)">Head 4 (Syntax)</button>
+        </div>
+        <div style="font-size: 0.82rem; color: var(--muted);">
+          Rows = Target Output Tokens &nbsp;|&nbsp; Columns = Source Input Tokens
+        </div>
+      </div>
+
+      <div class="heatmap-wrapper" id="heatmapContainer"></div>
+      <div class="inspector" id="inspectorText">Hover over any heatmap cell to inspect exact alignment weights.</div>
+    </div>
+  </div>
+
+  <script>
+    let currentData = null;
+    let activeHead = 'avg';
+
+    function setExample(text) {
+      document.getElementById('srcInput').value = text;
+      runTranslate();
+    }
+
+    function selectHead(head) {
+      activeHead = head;
+      document.querySelectorAll('.head-tab').forEach(btn => {
+        btn.classList.toggle('active', String(btn.dataset.head) === String(head));
+      });
+      renderHeatmap();
+    }
+
+    function weightToColor(w) {
+      // Smooth viridis/cyan-blue intensity scale
+      const alpha = Math.min(1, Math.max(0.06, w));
+      const r = Math.round(14 + w * 42);
+      const g = Math.round(45 + w * 185);
+      const b = Math.round(90 + w * 165);
+      return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
+    }
+
+    function renderHeatmap() {
+      const container = document.getElementById('heatmapContainer');
+      if (!currentData || !currentData.target_tokens.length) {
+        container.innerHTML = '<p style="text-align:center;color:#94a3b8;">No tokens generated.</p>';
+        return;
+      }
+
+      const matrix = activeHead === 'avg'
+        ? currentData.attention_avg
+        : currentData.attention_heads[Number(activeHead)];
+
+      const srcTokens = currentData.source_tokens;
+      const trgTokens = currentData.target_tokens;
+
+      let html = '<table class="heatmap"><thead><tr><th></th>';
+      for (const sTok of srcTokens) {
+        html += `<th class="src-hdr">${sTok}</th>`;
+      }
+      html += '</tr></thead><tbody>';
+
+      for (let t = 0; t < trgTokens.length; t++) {
+        html += `<tr><th class="trg-hdr">${trgTokens[t]}</th>`;
+        for (let s = 0; s < srcTokens.length; s++) {
+          const w = matrix[t][s];
+          const bg = weightToColor(w);
+          const textColor = w > 0.45 ? '#0f172a' : '#e2e8f0';
+          html += `<td class="cell" style="background:${bg};color:${textColor};"
+            onmouseenter="inspectCell('${trgTokens[t]}', '${srcTokens[s]}', ${w})">${w.toFixed(2)}</td>`;
+        }
+        html += '</tr>';
+      }
+      html += '</tbody></table>';
+      container.innerHTML = html;
+    }
+
+    function inspectCell(trg, src, weight) {
+      document.getElementById('inspectorText').innerHTML =
+        `Target token <span class="highlight">"${trg}"</span> attends to source token <span class="highlight">"${src}"</span> with weight <span class="highlight">${(weight * 100).toFixed(1)}%</span>`;
+    }
+
+    async function runTranslate() {
+      const sentence = document.getElementById('srcInput').value;
+      document.getElementById('translationOutput').textContent = 'Translating...';
+      const resp = await fetch('/api/translate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sentence })
+      });
+      currentData = await resp.json();
+      document.getElementById('translationOutput').textContent = currentData.translation || '(empty)';
+      renderHeatmap();
+    }
+
+    window.addEventListener('DOMContentLoaded', runTranslate);
+  </script>
+</body>
+</html>
