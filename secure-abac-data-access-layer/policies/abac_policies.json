@@ -1,0 +1,92 @@
+{
+  "policy_set_id": "multi-tenant-analytics-abac-v1",
+  "combining_algorithm": "deny-overrides",
+  "rules": [
+    {
+      "id": "RULE-001-TENANT-ISOLATION",
+      "description": "Strict multi-tenant isolation: non-platform-admins can only access resources belonging to their own tenant_id.",
+      "effect": "DENY",
+      "priority": 100,
+      "conditions": {
+        "subject.role_neq": "platform_admin",
+        "match_tenant": false
+      }
+    },
+    {
+      "id": "RULE-002-EXTERNAL-PARTNER-EXPORT-BLOCK",
+      "description": "External partners are prohibited from exporting raw datasets.",
+      "effect": "DENY",
+      "priority": 95,
+      "conditions": {
+        "subject.employment_type": "external_partner",
+        "action_in": ["export", "delete"]
+      }
+    },
+    {
+      "id": "RULE-003-SENSITIVE-AFTER-HOURS-BLOCK",
+      "description": "Confidential/Restricted datasets cannot be accessed outside business hours (08:00-20:00 UTC) unless on corporate VPN.",
+      "effect": "DENY",
+      "priority": 90,
+      "conditions": {
+        "resource.classification_in": ["confidential", "restricted"],
+        "outside_business_hours_without_vpn": true
+      }
+    },
+    {
+      "id": "RULE-004-CLEARANCE-LEVEL-CHECK",
+      "description": "User clearance level must be greater than or equal to resource required clearance level.",
+      "effect": "DENY",
+      "priority": 85,
+      "conditions": {
+        "insufficient_clearance": true
+      }
+    },
+    {
+      "id": "RULE-005-ANALYST-READ-ALLOW",
+      "description": "Internal analysts and managers can read or query tenant analytics datasets within their clearance.",
+      "effect": "ALLOW",
+      "priority": 50,
+      "conditions": {
+        "subject.employment_type": "internal",
+        "action_in": ["read", "query"],
+        "match_tenant": true,
+        "sufficient_clearance": true
+      },
+      "obligations": {
+        "mask_pii_if_department_neq": ["compliance", "security"],
+        "row_filter_region_if_not_global": true
+      }
+    },
+    {
+      "id": "RULE-006-PARTNER-AGGREGATE-QUERY",
+      "description": "External partners may query non-restricted tenant datasets with strict PII masking and regional scoping.",
+      "effect": "ALLOW",
+      "priority": 40,
+      "conditions": {
+        "subject.employment_type": "external_partner",
+        "action": "query",
+        "resource.classification_neq": "restricted",
+        "match_tenant": true,
+        "sufficient_clearance": true
+      },
+      "obligations": {
+        "mask_pii_always": true,
+        "row_filter_region_if_not_global": true
+      }
+    },
+    {
+      "id": "RULE-007-PLATFORM-ADMIN-FULL-ACCESS",
+      "description": "Platform admins on corporate VPN have full read/query/export access for auditing and operations.",
+      "effect": "ALLOW",
+      "priority": 60,
+      "conditions": {
+        "subject.role": "platform_admin",
+        "environment.is_corp_vpn": true
+      },
+      "obligations": {
+        "mask_pii_always": false,
+        "row_filter_region_if_not_global": false
+      }
+    }
+  ]
+}
