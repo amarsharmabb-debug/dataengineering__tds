@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Isolation Forest — Interactive Anomaly Detection Studio</title>
+  <script src="https://cdn.plot.ly/plotly-2.30.0.min.js"></script>
+  <style>
+    :root { --bg: #0f172a; --panel: #1e293b; --border: #334155; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --danger: #ef4444; }
+    * { box-sizing: border-box; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1280px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+    h1 { margin: 0; font-size: 1.45rem; }
+    .layout { display: grid; grid-template-columns: 330px 1fr; gap: 20px; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 12px 0 6px; font-weight: 600; }
+    select, input[type="file"], input[type="range"] { width: 100%; }
+    select, input[type="file"] { background: #0f172a; color: var(--text); border: 1px solid var(--border); padding: 9px; border-radius: 8px; }
+    .val-badge { float: right; color: var(--accent); font-weight: 700; }
+    button { width: 100%; margin-top: 16px; background: var(--accent); color: #0f172a; border: none; padding: 11px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 0.95rem; }
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+    .kpi { background: #0f172a; border: 1px solid var(--border); border-radius: 10px; padding: 12px; text-align: center; }
+    .kpi .num { font-size: 1.4rem; font-weight: 700; color: var(--accent); }
+    .kpi.alert .num { color: var(--danger); }
+    .kpi .lbl { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; margin-top: 4px; }
+    .axis-bar { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+    .axis-bar div { flex: 1; min-width: 160px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); background: #0f172a; }
+    .error-box { background: rgba(239,68,68,0.15); border: 1px solid var(--danger); color: #fecaca; padding: 10px; border-radius: 8px; display: none; margin-top: 10px; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Isolation Forest — Interactive Anomaly Detection System</h1>
+        <div style="color:var(--muted);font-size:0.88rem;margin-top:4px;">Real-Time Unsupervised Outlier Detection with Dynamic Parameter Tuning &amp; Plotly.js</div>
+      </div>
+      <div id="activeDatasetBadge" style="background:rgba(56,189,248,0.15);color:#38bdf8;padding:6px 12px;border-radius:999px;font-size:0.82rem;font-weight:600;">Dataset: credit_transactions.csv</div>
+    </header>
+    <div class="layout">
+      <div>
+        <div class="card">
+          <h2>1. Data Source</h2>
+          <label for="sampleSelect">Built-In Example Dataset</label>
+          <select id="sampleSelect" onchange="clearUploadAndRun()">
+            <option value="credit_transactions">Credit Card Transactions (Fraud Outliers)</option>
+            <option value="server_telemetry">Cloud Server CPU &amp; Latency Telemetry</option>
+          </select>
+          <label for="csvFile">Or Upload Your Own CSV File</label>
+          <input type="file" id="csvFile" accept=".csv" onchange="runDetection()" />
+        </div>
+        <div class="card">
+          <h2>2. Isolation Forest Hyperparameters</h2>
+          <label for="contaminationSlider">Contamination (Expected Outlier Ratio)<span class="val-badge" id="contamVal">0.05 (5.0%)</span></label>
+          <input type="range" id="contaminationSlider" min="0.01" max="0.30" step="0.01" value="0.05" oninput="updateSliderLabels(); runDetection();" />
+          <label for="estimatorsSlider">Number of Trees (n_estimators)<span class="val-badge" id="estVal">100</span></label>
+          <input type="range" id="estimatorsSlider" min="20" max="300" step="10" value="100" oninput="updateSliderLabels(); runDetection();" />
+          <button onclick="runDetection()">Re-Run Anomaly Detection</button>
+          <div class="error-box" id="errorBox"></div>
+        </div>
+      </div>
+      <div>
+        <div class="kpis">
+          <div class="kpi"><div class="num" id="kpiTotal">-</div><div class="lbl">Total Records</div></div>
+          <div class="kpi alert"><div class="num" id="kpiAnomalies">-</div><div class="lbl">Detected Anomalies</div></div>
+          <div class="kpi"><div class="num" id="kpiNormal">-</div><div class="lbl">Normal Points</div></div>
+          <div class="kpi alert"><div class="num" id="kpiRate">-</div><div class="lbl">Outlier Rate</div></div>
+        </div>
+        <div class="card">
+          <h2>Interactive Outlier Scatter Plot &amp; Anomaly Score Distribution</h2>
+          <div class="axis-bar">
+            <div><label style="margin-top:0;">X-Axis Feature</label><select id="xAxisSelect" onchange="renderPlots()"></select></div>
+            <div><label style="margin-top:0;">Y-Axis Feature</label><select id="yAxisSelect" onchange="renderPlots()"></select></div>
+          </div>
+          <div id="scatterPlot" style="width:100%;height:420px;"></div>
+          <div id="scoreHistPlot" style="width:100%;height:230px;margin-top:12px;"></div>
+        </div>
+        <div class="card">
+          <h2>Top Flagged Anomalies (Ranked by Isolation Risk Score)</h2>
+          <div style="overflow-x:auto;"><table id="anomalyTable"><thead id="anomalyTableHead"></thead><tbody id="anomalyTableBody"></tbody></table></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    let latestResult = null;
+    function updateSliderLabels() {
+      const c = parseFloat(document.getElementById('contaminationSlider').value);
+      const e = parseInt(document.getElementById('estimatorsSlider').value, 10);
+      document.getElementById('contamVal').textContent = `${c.toFixed(2)} (${(c * 100).toFixed(0)}%)`;
+      document.getElementById('estVal').textContent = e;
+    }
+    function clearUploadAndRun() { document.getElementById('csvFile').value = ''; runDetection(); }
+    async function runDetection() {
+      const errorBox = document.getElementById('errorBox');
+      errorBox.style.display = 'none';
+      const formData = new FormData();
+      formData.append('contamination', document.getElementById('contaminationSlider').value);
+      formData.append('n_estimators', document.getElementById('estimatorsSlider').value);
+      formData.append('sample_dataset', document.getElementById('sampleSelect').value);
+      const fileInput = document.getElementById('csvFile');
+      if (fileInput.files.length > 0) formData.append('file', fileInput.files[0]);
+      try {
+        const res = await fetch('/api/detect', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to evaluate dataset');
+        latestResult = data;
+        document.getElementById('activeDatasetBadge').textContent = `Dataset: ${data.dataset_name}`;
+        document.getElementById('kpiTotal').textContent = data.total_points.toLocaleString();
+        document.getElementById('kpiAnomalies').textContent = data.anomaly_count.toLocaleString();
+        document.getElementById('kpiNormal').textContent = data.normal_count.toLocaleString();
+        document.getElementById('kpiRate').textContent = `${data.anomaly_rate_pct}%`;
+        populateAxisSelectors(data.numeric_columns);
+        renderPlots();
+        renderTable();
+      } catch (err) { errorBox.textContent = err.message; errorBox.style.display = 'block'; }
+    }
+    function populateAxisSelectors(cols) {
+      const xSel = document.getElementById('xAxisSelect'), ySel = document.getElementById('yAxisSelect');
+      const prevX = xSel.value, prevY = ySel.value;
+      xSel.innerHTML = ''; ySel.innerHTML = '';
+      cols.forEach(c => { xSel.add(new Option(c, c)); ySel.add(new Option(c, c)); });
+      xSel.value = cols.includes(prevX) ? prevX : cols[0];
+      ySel.value = cols.includes(prevY) ? prevY : (cols[1] || cols[0]);
+    }
+    function renderPlots() {
+      if (!latestResult) return;
+      const xCol = document.getElementById('xAxisSelect').value, yCol = document.getElementById('yAxisSelect').value;
+      const normalRows = latestResult.records.filter(r => !r.is_anomaly);
+      const anomalyRows = latestResult.records.filter(r => r.is_anomaly);
+      Plotly.newPlot('scatterPlot', [
+        { x: normalRows.map(r => r[xCol]), y: normalRows.map(r => r[yCol]), mode: 'markers', type: 'scatter', name: `Normal (${normalRows.length})`, marker: { color: '#38bdf8', size: 8, opacity: 0.72 } },
+        { x: anomalyRows.map(r => r[xCol]), y: anomalyRows.map(r => r[yCol]), mode: 'markers', type: 'scatter', name: `Anomaly (${anomalyRows.length})`, marker: { color: '#ef4444', size: 12, symbol: 'diamond', line: { color: '#fff', width: 1.2 } } }
+      ], { paper_bgcolor: '#1e293b', plot_bgcolor: '#0f172a', font: { color: '#f8fafc' }, margin: { t: 30, r: 20, b: 45, l: 55 }, xaxis: { title: xCol, gridcolor: '#334155' }, yaxis: { title: yCol, gridcolor: '#334155' }, legend: { orientation: 'h', y: 1.1 } }, { responsive: true });
+      Plotly.newPlot('scoreHistPlot', [
+        { x: normalRows.map(r => r.anomaly_risk_score), type: 'histogram', name: 'Normal Risk Scores', opacity: 0.7, marker: { color: '#38bdf8' } },
+        { x: anomalyRows.map(r => r.anomaly_risk_score), type: 'histogram', name: 'Anomaly Risk Scores', opacity: 0.85, marker: { color: '#ef4444' } }
+      ], { paper_bgcolor: '#1e293b', plot_bgcolor: '#0f172a', font: { color: '#f8fafc' }, barmode: 'overlay', margin: { t: 28, r: 20, b: 40, l: 55 }, xaxis: { title: 'Normalized Anomaly Risk Score', gridcolor: '#334155' }, yaxis: { title: 'Count', gridcolor: '#334155' } }, { responsive: true });
+    }
+    function renderTable() {
+      const head = document.getElementById('anomalyTableHead'), body = document.getElementById('anomalyTableBody');
+      if (!latestResult || !latestResult.top_anomalies.length) { head.innerHTML = ''; body.innerHTML = '<tr><td>No anomalies detected.</td></tr>'; return; }
+      const cols = [...latestResult.selected_features, 'anomaly_risk_score', 'decision_score'];
+      head.innerHTML = '<tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr>';
+      body.innerHTML = latestResult.top_anomalies.map(row => '<tr>' + cols.map(c => `<td>${row[c]}</td>`).join('') + '</tr>').join('');
+    }
+    window.addEventListener('DOMContentLoaded', () => { updateSliderLabels(); runDetection(); });
+  </script>
+</body>
+</html>
